@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Gestor Reventa — Lucas & Pablo (v5)</title>
+<!-- CDNs -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+:root{
+  --bg:#f4f6f8; --card:#ffffff; --accent:#0B3D91; --accent-2:#E6A800; --muted:#6b7280;
+  --btn-hover-shadow: 0 10px 30px rgba(11,61,145,0.12);
+}
+*{box-sizing:border-box;font-family:Inter,system-ui,Arial,sans-serif}
+html,body{height:100%;margin:0;background:linear-gradient(180deg,#f7f9fc,#f3f6fb);color:#0f172a}
+.header{height:64px;background:linear-gradient(90deg,var(--accent),#184bbd);color:white;display:flex;align-items:center;padding:0 18px;gap:16px;position:sticky;top:0;z-index:20}
+.logo{width:44px;height:44;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent-2));display:flex;align-items:center;justify-content:center;font-weight:700;color:white}
+.container{display:flex;height:calc(100vh - 64px);overflow:hidden}
+.sidebar{width:260px;padding:12px;background:rgba(255,255,255,0.9);border-right:1px solid #eef2ff;overflow:auto}
+.menu-item{padding:10px;border-radius:8px;margin:6px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.menu-item.active{background:linear-gradient(90deg,var(--accent),#184bbd);color:white}
+.content{flex:1;padding:16px;overflow:auto}
+.card{background:var(--card);padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(16,24,40,.04);margin-bottom:12px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.input,textarea,select{padding:8px;border-radius:8px;border:1px solid #e6e9ee;background:white}
+.table{width:100%;border-collapse:collapse}
+.table th,.table td{padding:8px;border-bottom:1px solid #f0f2f5;font-size:13px;text-align:left}
+.small{font-size:13px;color:var(--muted)}
+
+/* Botones: animación "soft scale" */
+.btn{
+  padding:8px 12px;border-radius:8px;border:0;cursor:pointer;background:var(--accent);color:white;
+  transition: transform 180ms cubic-bezier(.2,.9,.2,1), box-shadow 180ms cubic-bezier(.2,.9,.2,1), opacity 120ms;
+  will-change: transform, box-shadow;
+  transform-origin: center;
+}
+.btn:hover{ transform: translateY(-4px) scale(1.04); box-shadow: var(--btn-hover-shadow); }
+.btn:focus{ outline:none; box-shadow: 0 0 0 6px rgba(11,61,145,0.08); transform: translateY(-3px) scale(1.03); }
+.btn:active{ transform: translateY(-1px) scale(0.99); box-shadow: 0 6px 18px rgba(11,61,145,0.08); }
+.btn.ghost{ background:transparent; border:1px solid #e6e9ee; color:var(--accent); }
+.btn.ghost:hover{ transform: translateY(-3px) scale(1.03); box-shadow: 0 8px 22px rgba(11,61,145,0.06); }
+
+/* Botón específico: Cargar sesión en blanco */
+#loadSession{
+  background: #ffffff;
+  color: var(--accent);
+  border: 1px solid #e6e9ee;
+  box-shadow: 0 6px 18px rgba(16,24,40,0.04);
+}
+#loadSession:hover{ transform: translateY(-3px) scale(1.03); box-shadow: 0 12px 30px rgba(11,61,145,0.08); }
+
+/* Calendario */
+.calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.day{background:#fff;padding:8px;border-radius:8px;min-height:84px;border:1px solid #f0f6ff;position:relative}
+.day .date{position:absolute;top:6px;right:8px;font-size:12px;color:var(--muted)}
+.task-badge{display:block;padding:6px;margin-top:6px;border-radius:6px;background:#eef4ff;font-size:12px;cursor:pointer}
+
+/* Colores por estado */
+.task-todo{background:#FEF3C7;color:#92400E}
+.task-inprogress{background:#DBEAFE;color:#1E40AF}
+.task-done{background:#D1FAE5;color:#065F46}
+.task-badge small{display:block;font-size:11px;color:var(--muted)}
+
+
+/* Responsive */
+@media(max-width:900px){ .sidebar{display:none} .container{flex-direction:column;height:auto} }
+</style>
+</head>
+<body>
+<div class="header">
+  <div style="display:flex;align-items:center;gap:12px">
+    <div class="logo">LP</div>
+    <div>
+      <div style="font-weight:700">Gestor Reventa — Lucas & Pablo</div>
+      <div class="small">Aplicación local — guarda sesión para continuar</div>
+    </div>
+  </div>
+  <div style="flex:1"></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <button class="btn" id="saveSession">Guardar sesión (.json)</button>
+    <button class="btn ghost" id="loadSession">Cargar sesión</button>
+    <input type="file" id="fileSession" accept=".json" style="display:none" />
+  </div>
+</div>
+
+<div class="container">
+  <aside class="sidebar">
+    <div class="menu-item active" data-view="dashboard">📊 Dashboard</div>
+    <div class="menu-item" data-view="lotes">📦 Lotes</div>
+    <div class="menu-item" data-view="inventario">👕 Inventario</div>
+    <div class="menu-item" data-view="ventas">💶 Ventas</div>
+    <div class="menu-item" data-view="pizarra">🗓️ Pizarra & Calendario</div>
+    <div class="menu-item" data-view="informes">📁 Informes</div>
+    <hr style="margin:12px 0;border:none;border-top:1px solid #eef2ff">
+    <div class="small">Exportar / importar</div>
+    <div style="margin-top:8px"><button class="btn" id="exportAll">Exportar JSON</button> <button class="btn ghost" id="exportXLS">Exportar XLSX</button></div>
+  </aside>
+
+  <main class="content">
+    <!-- DASHBOARD -->
+    <section id="dashboard" class="card view">
+      <div class="row">
+        <div class="card" style="flex:1;min-width:200px"><div class="small">Total lotes</div><div id="k_lotes" style="font-weight:800;font-size:18px">0</div></div>
+        <div class="card" style="flex:1;min-width:200px"><div class="small">Total prendas</div><div id="k_prendas" style="font-weight:800;font-size:18px">0</div></div>
+        <div class="card" style="flex:1;min-width:200px"><div class="small">Beneficio acumulado</div><div id="k_benef" style="font-weight:800;font-size:18px">0 €</div></div>
+      </div>
+      <div class="card" style="margin-top:12px"><canvas id="chartSales" height="120"></canvas></div>
+    </section>
+
+    <!-- LOTES -->
+    <section id="lotes" class="card view" style="display:none">
+      <div class="row">
+        <div style="flex:1;min-width:300px">
+          <div class="card">
+            <h3>Añadir lote</h3>
+            <div class="row" style="margin-top:8px">
+              <input class="input" id="lote_proveedor" placeholder="Proveedor"/>
+              <input class="input" id="lote_fecha" type="date"/>
+              <input class="input" id="lote_cantidad" type="number" placeholder="Cantidad"/>
+              <input class="input" id="lote_coste" type="number" placeholder="Coste total"/>
+            </div>
+            <textarea id="lote_notas" class="input" placeholder="Notas" style="width:100%;margin-top:8px"></textarea>
+            <div style="margin-top:8px"><input id="lote_invoice" type="file" accept=".pdf,.jpg,.png"/><button class="btn" id="btnAddLote">Añadir lote</button></div>
+          </div>
+        </div>
+        <div style="flex:2">
+          <div class="card">
+            <h3>Registro de lotes</h3>
+            <div class="small">IDs secuenciales: L001, L002, ...</div>
+            <table class="table" id="tableLotes"><thead><tr><th>ID</th><th>Fecha</th><th>Proveedor</th><th>Cantidad</th><th>Coste</th><th>Acciones</th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INVENTARIO -->
+    <section id="inventario" class="card view" style="display:none">
+      <div class="row">
+        <div style="flex:1;min-width:320px">
+          <div class="card">
+            <h3>Añadir prenda</h3>
+            <div class="row" style="margin-top:8px">
+              <select id="prod_lote" class="input"></select>
+              <input class="input" id="prod_label" placeholder="Nombre / etiqueta (visible)"/>
+              <input class="input" id="prod_marca" placeholder="Marca"/>
+              <input class="input" id="prod_talla" placeholder="Talla"/>
+              <input class="input" id="prod_coste" placeholder="Coste unitario"/>
+              <input class="input" id="prod_precio" placeholder="Precio venta"/>
+            </div>
+            <textarea id="prod_notas" class="input" placeholder="Notas" style="width:100%;margin-top:8px"></textarea>
+            <div style="margin-top:8px"><input id="prod_photos" type="file" accept="image/*" multiple/><button class="btn" id="btnAddProduct">Añadir prenda</button></div>
+          </div>
+        </div>
+        <div style="flex:2">
+          <div class="card">
+            <h3>Inventario</h3>
+            <div class="small">La columna 'Etiqueta'/nombre permite identificar la prenda sin necesidad de abrirla.</div>
+            <table class="table" id="tableInv"><thead><tr><th>ID</th><th>Etiqueta</th><th>Lote</th><th>Marca</th><th>Talla</th><th>Coste</th><th>Precio</th><th>Estado</th><th>Acciones</th></tr></thead><tbody></tbody></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VENTAS -->
+    <section id="ventas" class="card view" style="display:none">
+      <div class="row">
+        <div style="flex:1;min-width:320px">
+          <div class="card">
+            <h3>Registrar venta</h3>
+            <div class="row" style="margin-top:8px">
+              <select id="sale_product" class="input"></select>
+              <input class="input" id="sale_fecha" type="date"/>
+              <input class="input" id="sale_precio" placeholder="Precio bruto"/>
+              <input class="input" id="sale_comision" placeholder="% comisión (ej. marketplace)" value="0" type="number"/>
+              <div class="small" style="margin-left:6px">Comisión = % que cobra la plataforma (ej. 5 = 5%). Dejar 0 si no aplica.</div>
+              <input class="input" id="sale_envio" placeholder="Coste envío (€)" value="0" type="number"/>
+              <div class="small" style="margin-left:6px">Coste envío = lo que tú pagas por enviar el paquete.</div>
+            </div>
+            <div style="margin-top:8px"><button class="btn" id="btnAddSale">Registrar venta</button></div>
+          </div>
+        </div>
+        <div style="flex:2">
+          <div class="card">
+            <h3>Ventas registradas</h3>
+            <table class="table" id="tableSales"><thead><tr><th>ID</th><th>Producto</th><th>Fecha</th><th>Neto</th><th>Beneficio</th><th>Acciones</th></tr></thead><tbody></tbody></table>
+            <div class="small" style="margin-top:8px">Nota: la comisión por defecto es 0%.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PIZARRA & CALENDAR -->
+    <section id="pizarra" class="card view" style="display:none">
+      <div class="row">
+        <div style="flex:1;min-width:420px">
+          <div class="card">
+            <h3>Pizarra / Kanban</h3>
+            <div style="display:flex;gap:8px;margin-bottom:8px">
+              <input id="task_title" class="input" placeholder="Título"/>
+              <input id="task_date" class="input" type="date"/>
+              <select id="task_owner" class="input"><option>Lucas</option><option>Pablo</option></select>
+              <button class="btn" id="btnAddTask">Añadir</button>
+            </div>
+            <div style="display:flex;gap:8px">
+              <div style="flex:1" class="card"><h4>Por hacer</h4><div id="col_todo"></div></div>
+              <div style="flex:1" class="card"><h4>En progreso</h4><div id="col_prog"></div></div>
+              <div style="flex:1" class="card"><h4>Hecho</h4><div id="col_done"></div></div>
+            </div>
+          </div>
+        </div>
+        <div style="flex:1;min-width:320px">
+          <div class="card">
+            <h3>Calendario</h3>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <div><button class="btn ghost" id="cal_prev">‹</button><button class="btn ghost" id="cal_next">›</button></div>
+              <div id="cal_label" style="font-weight:700"></div>
+            </div>
+            <div id="calendarGrid" class="calendar-grid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INFORMES -->
+    <section id="informes" class="card view" style="display:none">
+      <div class="row">
+        <div style="flex:1;min-width:260px" class="card">
+          <h3>Informes</h3>
+          <div class="small">Genera PDFs profesionales y hojas Excel listos para la Agencia Tributaria.</div>
+          <div style="margin-top:8px"><button class="btn" id="exportPDFReport">Exportar informe PDF</button> <button class="btn ghost" id="exportXLSReport">Exportar XLSX informe</button></div>
+          <hr style="margin:10px 0"/>
+          <h4>Datos fiscales (vendedor)</h4>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px">
+            <input class="input" id="fiscal_name" placeholder="Nombre fiscal (ej. Nombre o razón social)" />
+            <input class="input" id="fiscal_nif" placeholder="NIF / CIF" />
+            <input class="input" id="fiscal_address" placeholder="Dirección fiscal" />
+            <div style="display:flex;gap:8px;margin-top:6px"><button class="btn" id="saveFiscal">Guardar datos fiscales</button><button class="btn ghost" id="clearFiscal">Borrar</button></div>
+          </div>
+        </div>
+        <div style="flex:2" class="card">
+          <h3>Resumen</h3>
+          <div id="report_summary" class="small"></div>
+          <canvas id="chartReport" height="120" style="margin-top:8px"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', ()=>{
+  const STORAGE = 'reventa_v5_state_v1';
+  let state = { nextLot:1, lots:[], products:[], sales:[], tasks:[], settings:{currency:'€', defaultCommission:0} };
+
+  // util
+  const fmt = n => (n===undefined||n===null)? '0.00' : Number(n).toFixed(2);
+
+  // navigation
+  const menuItems = document.querySelectorAll('.menu-item');
+  const views = document.querySelectorAll('.view');
+  function showView(name){ views.forEach(v=> v.style.display='none'); const el = document.getElementById(name); if(el) el.style.display='block'; menuItems.forEach(mi=> mi.classList.toggle('active', mi.dataset.view===name)); if(name==='lotes') renderLotes(); if(name==='inventario') renderInventory(); if(name==='ventas') renderSales(); if(name==='pizarra') renderPizarra(); if(name==='informes') renderInformes(); if(name==='dashboard') renderDashboard(); }
+  menuItems.forEach(mi=> mi.addEventListener('click', ()=> showView(mi.dataset.view)));
+
+  // load state
+  (function(){ const raw = localStorage.getItem(STORAGE); if(raw){ try{ state = JSON.parse(raw); }catch(e){ console.warn('invalid state'); } } if(!state.settings) state.settings = {currency:'€', defaultCommission:0}; renderAll(); })();
+
+  function saveState(){ localStorage.setItem(STORAGE, JSON.stringify(state)); renderAll(); }
+
+  // session file save/load
+  document.getElementById('saveSession').addEventListener('click', ()=>{ const blob = new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); saveAs(blob,'reventa_session.json'); });
+  document.getElementById('loadSession').addEventListener('click', ()=> document.getElementById('fileSession').click());
+  document.getElementById('fileSession').addEventListener('change', (e)=>{
+    const f = e.target.files[0]; if(!f) return; const r = new FileReader(); r.onload = ev => { try{ const obj = JSON.parse(ev.target.result); if(confirm('¿Reemplazar datos actuales? OK=reemplazar, Cancel=mezclar')){ state = obj; } else { state.lots = state.lots.concat(obj.lots||[]); state.products = state.products.concat(obj.products||[]); state.sales = state.sales.concat(obj.sales||[]); state.tasks = state.tasks.concat(obj.tasks||[]); if(obj.nextLot && obj.nextLot > state.nextLot) state.nextLot = obj.nextLot; } saveState(); alert('Sesión cargada'); } catch(err){ alert('Error leyendo archivo: '+err); } }; r.readAsText(f);
+  });
+
+  // add lote
+  document.getElementById('btnAddLote').addEventListener('click', ()=>{
+    const prov = document.getElementById('lote_proveedor').value.trim();
+    const fecha = document.getElementById('lote_fecha').value || new Date().toISOString().slice(0,10);
+    const cantidad = Number(document.getElementById('lote_cantidad').value||0);
+    const coste = Number(document.getElementById('lote_coste').value||0);
+    if(!prov || cantidad<=0){ alert('Proveedor y cantidad obligatorios'); return; }
+    const id = 'L' + String(state.nextLot).padStart(3,'0'); state.nextLot++;
+    state.lots.push({ id, proveedor:prov, fecha, cantidad, coste, notas:document.getElementById('lote_notas').value||'' });
+    document.getElementById('lote_proveedor').value=''; document.getElementById('lote_cantidad').value=''; document.getElementById('lote_coste').value=''; document.getElementById('lote_notas').value='';
+    saveState();
+  });
+
+  function renderLotes(){ const tbody = document.querySelector('#tableLotes tbody'); tbody.innerHTML=''; state.lots.forEach(l=>{ const tr = document.createElement('tr'); tr.innerHTML = `<td>${l.id}</td><td>${l.fecha}</td><td>${l.proveedor}</td><td>${l.cantidad}</td><td>${state.settings.currency}${fmt(l.coste)}</td><td><button class="btn ghost" onclick="viewLote('${l.id}')">Ver</button> <button class="btn ghost" onclick="editLote('${l.id}')">Editar</button> <button class="btn ghost" onclick="deleteLote('${l.id}')">Borrar</button></td>`; tbody.appendChild(tr); }); const sel = document.getElementById('prod_lote'); sel.innerHTML = '<option value="">Selecciona lote</option>'; state.lots.forEach(l=> sel.innerHTML += `<option value="${l.id}">${l.id} • ${l.proveedor} (${l.cantidad}u)</option>`); }
+
+  // products
+  document.getElementById('btnAddProduct').addEventListener('click', ()=>{
+    const lote = document.getElementById('prod_lote').value;
+    const label = document.getElementById('prod_label').value.trim();
+    const marca = document.getElementById('prod_marca').value.trim();
+    const talla = document.getElementById('prod_talla').value.trim();
+    const coste = Number(document.getElementById('prod_coste').value||0);
+    const precio = Number(document.getElementById('prod_precio').value||0);
+    if(!lote || !label){ alert('Selecciona lote y escribe la etiqueta/nombre de la prenda'); return; }
+    const id = 'P' + Math.random().toString(36).slice(2,8).toUpperCase();
+    const files = Array.from(document.getElementById('prod_photos').files||[]);
+    const prod = { id, lote, label, marca, talla, coste, precio, notas:document.getElementById('prod_notas').value||'', photos:[], status:'Disponible', added:new Date().toISOString().slice(0,10) };
+    if(files.length>0){ let loaded = 0; files.forEach(f=>{ const r=new FileReader(); r.onload = e => { prod.photos.push({name:f.name,data:e.target.result}); loaded++; if(loaded===files.length){ state.products.push(prod); saveState(); } }; r.readAsDataURL(f); }); } else { state.products.push(prod); saveState(); }
+    document.getElementById('prod_label').value=''; document.getElementById('prod_marca').value=''; document.getElementById('prod_talla').value=''; document.getElementById('prod_coste').value=''; document.getElementById('prod_precio').value=''; document.getElementById('prod_notas').value='';
+  });
+
+  function renderInventory(){ const tbody = document.querySelector('#tableInv tbody'); tbody.innerHTML=''; state.products.forEach(p=>{ const tr = document.createElement('tr'); tr.innerHTML = `<td>${p.id}</td><td>${p.label||''}</td><td>${p.lote}</td><td>${p.marca||''}</td><td>${p.talla||''}</td><td>${state.settings.currency}${fmt(p.coste)}</td><td>${state.settings.currency}${fmt(p.precio)}</td><td>${p.status}</td><td><button class="btn ghost" onclick="viewProduct('${p.id}')">Ver</button> <button class="btn ghost" onclick="editProduct('${p.id}')">Editar</button> <button class="btn ghost" onclick="deleteProduct('${p.id}')">Borrar</button></td>`; tbody.appendChild(tr); }); const sel = document.getElementById('sale_product'); sel.innerHTML = '<option value="">Selecciona producto</option>'; state.products.filter(p=>p.status!=='Vendido').forEach(p=> sel.innerHTML += `<option value="${p.id}">${p.label} • ${p.marca} • ${p.talla} (${state.settings.currency}${fmt(p.precio)})</option>`); }
+
+  // sales
+  document.getElementById('btnAddSale').addEventListener('click', ()=>{
+    const prodId = document.getElementById('sale_product').value;
+    const fecha = document.getElementById('sale_fecha').value || new Date().toISOString().slice(0,10);
+    const bruto = Number(document.getElementById('sale_precio').value || 0);
+    const com = Number(document.getElementById('sale_comision').value || state.settings.defaultCommission || 0);
+    const envio = Number(document.getElementById('sale_envio').value || 0);
+    if(!prodId || bruto<=0){ alert('Selecciona producto y precio'); return; }
+    const prod = state.products.find(p=>p.id===prodId);
+    const neto = bruto * (1 - com/100) - envio;
+    const coste = prod.coste || 0;
+    const beneficio = neto - coste;
+    const sale = { id:'S'+Math.random().toString(36).slice(2,8).toUpperCase(), product:prodId, fecha, bruto, com, envio, neto, beneficio, plataforma:'Directo' };
+    state.sales.push(sale);
+    prod.status = 'Vendido';
+    saveState();
+  });
+
+  function renderSales(){ const tbody = document.querySelector('#tableSales tbody'); tbody.innerHTML=''; state.sales.forEach(s=>{ const prod = state.products.find(p=>p.id===s.product) || {label:'--'}; const tr = document.createElement('tr'); tr.innerHTML = `<td>${s.id}</td><td>${prod.label||s.product}</td><td>${s.fecha}</td><td>${state.settings.currency}${fmt(s.neto)}</td><td>${state.settings.currency}${fmt(s.beneficio)}</td><td><button class="btn ghost" onclick="generateInvoice('${s.id}')">Factura</button> <button class="btn ghost" onclick="editSale('${s.id}')">Editar</button> <button class="btn ghost" onclick="deleteSale('${s.id}')">Borrar</button></td>`; tbody.appendChild(tr); }); }
+
+  // tasks / pizarra
+  document.getElementById('btnAddTask').addEventListener('click', ()=>{ const title = document.getElementById('task_title').value || 'Tarea'; const date = document.getElementById('task_date').value || new Date().toISOString().slice(0,10); const owner = document.getElementById('task_owner').value; const task = { id: 'T'+Math.random().toString(36).slice(2,8).toUpperCase(), title, date, owner, status:'todo' }; state.tasks.push(task); saveState(); });
+
+  function renderPizarra(){ document.getElementById('col_todo').innerHTML=''; document.getElementById('col_prog').innerHTML=''; document.getElementById('col_done').innerHTML=''; state.tasks.forEach(t=>{ const el = document.createElement('div'); el.className='task-badge ' + 'task-' + (t.status||'todo'); el.innerHTML = `<strong>${t.title}</strong><div class="small">${t.date} • ${t.owner}</div><div style="margin-top:6px"><button class="btn ghost" onclick="moveTask('${t.id}','todo')">Por hacer</button> <button class="btn ghost" onclick="moveTask('${t.id}','inprogress')">En progreso</button> <button class="btn ghost" onclick="moveTask('${t.id}','done')">Hecho</button> <button class="btn ghost" onclick="editTask('${t.id}')">Editar</button> <button class="btn ghost" onclick="deleteTask('${t.id}')">Borrar</button></div>`; if(t.status==='todo') document.getElementById('col_todo').appendChild(el); if(t.status==='inprogress') document.getElementById('col_prog').appendChild(el); if(t.status==='done') document.getElementById('col_done').appendChild(el); }); renderCalendar(0); }
+
+  window.moveTask = function(id,status){ const t = state.tasks.find(x=>x.id===id); if(!t) return; t.status = (status==='inprogress'?'inprogress':(status==='done'?'done':'todo')); saveState(); }
+  window.deleteTask = function(id){ if(!confirm('Borrar tarea?')) return; state.tasks = state.tasks.filter(x=>x.id!==id); saveState(); }
+
+  // calendar with offset and highlight today
+  let calOffset = 0;
+  document.getElementById('cal_prev').addEventListener('click', ()=>{ calOffset--; renderCalendar(calOffset); });
+  document.getElementById('cal_next').addEventListener('click', ()=>{ calOffset++; renderCalendar(calOffset); });
+
+  function renderCalendar(monthOffset=0){
+    const container = document.getElementById('calendarGrid'); container.innerHTML='';
+    const base = new Date(); base.setMonth(base.getMonth()+monthOffset); const year = base.getFullYear(), month = base.getMonth();
+    const first = new Date(year, month, 1); const last = new Date(year, month+1, 0); const startDay = first.getDay();
+    document.getElementById('cal_label').innerText = base.toLocaleString('default',{month:'long', year:'numeric'});
+    for(let i=0;i<startDay;i++){ const blank = document.createElement('div'); blank.className='day'; container.appendChild(blank); }
+    for(let d=1; d<=last.getDate(); d++){ const day = new Date(year, month, d); const dayStr = day.toISOString().slice(0,10); const cell = document.createElement('div'); cell.className='day'; const dateSpan = document.createElement('div'); dateSpan.className='date'; dateSpan.innerText = dayStr; cell.appendChild(dateSpan); const items = state.tasks.filter(t=>t.date===dayStr); items.forEach(it=>{ const b = document.createElement('div'); b.className='task-badge ' + 'task-' + (it.status||'todo'); b.innerText = it.title + ' • ' + it.owner; b.onclick = ()=> editTask(it.id); cell.appendChild(b); }); const todayStr = new Date().toISOString().slice(0,10); if(dayStr === todayStr && monthOffset===0){ cell.style.border='2px solid var(--accent-2)'; cell.style.boxShadow='0 6px 18px rgba(230,168,0,0.08)'; } container.appendChild(cell); }
+  }
+
+  // reports
+  document.getElementById('exportPDFReport').addEventListener('click', ()=> exportFullReportPDF());
+  document.getElementById('exportXLSReport').addEventListener('click', ()=> exportXLS(true));
+
+  function renderInformes(){ const ingresos = state.sales.reduce((s,x)=> s + (x.neto||0), 0); const gastos = state.lots.reduce((s,x)=> s + (x.coste||0), 0) + state.products.reduce((s,x)=> s + (x.coste||0),0); const benef = ingresos - gastos; document.getElementById('report_summary').innerText = `Ingresos: ${state.settings.currency}${fmt(ingresos)} · Gastos: ${state.settings.currency}${fmt(gastos)} · Beneficio: ${state.settings.currency}${fmt(benef)}`; const ctx = document.getElementById('chartReport')?.getContext('2d'); if(ctx){ const labels = state.sales.map(s=>s.fecha); const data = state.sales.map(s=> s.neto||0); if(window._chartReport) window._chartReport.destroy(); window._chartReport = new Chart(ctx,{ type:'bar', data:{ labels, datasets:[{label:'Ingresos netos', data, backgroundColor:'#0B3D91'}] } }); } }
+
+  function renderDashboard(){ document.getElementById('k_lotes').innerText = state.lots.length; document.getElementById('k_prendas').innerText = state.products.length; const benefSum = state.sales.reduce((s,x)=> s + (x.beneficio||0),0); document.getElementById('k_benef').innerText = state.settings.currency + fmt(benefSum); const ctx = document.getElementById('chartSales')?.getContext('2d'); if(ctx){ const byDate = {}; state.sales.forEach(s=> byDate[s.fecha] = (byDate[s.fecha]||0) + (s.neto||0)); const labels = Object.keys(byDate).sort(); const data = labels.map(d=> byDate[d]); if(window._dashChart) window._dashChart.destroy(); window._dashChart = new Chart(ctx,{ type:'line', data:{ labels, datasets:[{label:'Ingresos netos', data, borderColor:'#0B3D91', backgroundColor:'rgba(11,61,145,0.08)'}] } }); } }
+
+  // exports
+  document.getElementById('exportAll').addEventListener('click', ()=>{ const blob = new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); saveAs(blob,'reventa_backup.json'); });
+  document.getElementById('exportXLS').addEventListener('click', ()=> exportXLS(false));
+
+  function exportXLS(includeReport=false){
+    try{
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.lots), 'Lotes');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.products), 'Productos');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.sales), 'Ventas');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.tasks), 'Tareas');
+      const invoices = state.sales.map(s=>{ const p = state.products.find(x=>x.id===s.product) || {}; return { invoice_id: 'INV-'+s.id, sale_id: s.id, date: s.fecha, product_id: s.product, product: p.label||'', price_gross: s.bruto, commission_pct: s.com, shipping_cost: s.envio, net_income: s.neto, cost_product: p.coste||0, profit: s.beneficio }; });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(invoices), 'Facturas');
+      const wbout = XLSX.write(wb,{bookType:'xlsx', type:'array'}); saveAs(new Blob([wbout],{type:'application/octet-stream'}),'reventa_export.xlsx');
+    }catch(e){ alert('Error exportando XLSX: '+e); }
+  }
+
+  function exportFullReportPDF(){
+    const node = document.getElementById('informes');
+    html2canvas(node, {scale:2}).then(canvas=>{
+      const img = canvas.toDataURL('image/png'); const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF('p','pt','a4'); const imgProps = pdf.getImageProperties(img);
+      const pdfW = pdf.internal.pageSize.getWidth(); const pdfH = (imgProps.height * pdfW) / imgProps.width;
+      pdf.addImage(img,'PNG',0,20,pdfW,pdfH);
+      pdf.addPage(); pdf.setFontSize(12); pdf.text('Listado de ventas',40,40);
+      state.sales.forEach((s,idx)=>{ const line = `${idx+1}. ${s.id} | ${s.fecha} | Producto: ${s.product} | Neto: ${state.settings.currency}${fmt(s.neto)} | Beneficio: ${state.settings.currency}${fmt(s.beneficio)}`; pdf.text(line,40,60 + idx*14); });
+      pdf.save('informe_reventa_detallado.pdf');
+    });
+  }
+
+  // generate invoice
+  window.generateInvoice = function(saleId){ const sale = state.sales.find(s=>s.id===saleId); if(!sale){ alert('Venta no encontrada'); return; } const prod = state.products.find(p=>p.id===sale.product) || {}; const invoiceNumber = 'INV-' + sale.id; const fecha = sale.fecha || new Date().toISOString().slice(0,10); const html = `<div style="font-family:Arial;padding:18px;color:#111"> <h2>Factura ${invoiceNumber}</h2> <div>Fecha: ${fecha}</div> <hr/> <h3>Vendedor</h3><div>Nombre: ${ (state.settings.fiscal && state.settings.fiscal.name) ? state.settings.fiscal.name : 'Lucas & Pablo (completa datos fiscales)' }</div><div>NIF: ${ (state.settings.fiscal && state.settings.fiscal.nif) ? state.settings.fiscal.nif : '__________' }</div><div>Dirección: ${ (state.settings.fiscal && state.settings.fiscal.address) ? state.settings.fiscal.address : '' }</div><h3>Cliente</h3><div>Plataforma: ${sale.plataforma||'Directo'}</div><hr/> <h3>Detalle</h3><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Producto</th><th style="text-align:right">Precio bruto</th></tr></thead><tbody><tr><td>${prod.label||sale.product}</td><td style="text-align:right">${state.settings.currency}${fmt(sale.bruto)}</td></tr></tbody></table><hr/> <div>Comisión: ${sale.com}%</div><div>Envío: ${state.settings.currency}${fmt(sale.envio)}</div><div style="margin-top:10px;font-weight:700">Total neto: ${state.settings.currency}${fmt(sale.neto)}</div><div>Coste producto: ${state.settings.currency}${fmt(prod.coste||0)}</div><div style="margin-top:10px;font-weight:800">Beneficio: ${state.settings.currency}${fmt(sale.beneficio)}</div><hr/><div style="font-size:12px;color:#666">Factura generada desde aplicación local. Añade NIF/datos fiscales antes de presentar a organismos oficiales.</div></div>`; const wrap = document.createElement('div'); wrap.style.position='fixed'; wrap.style.left='-9999px'; wrap.innerHTML = html; document.body.appendChild(wrap); html2canvas(wrap, {scale:2}).then(canvas=>{ const img = canvas.toDataURL('image/png'); const { jsPDF } = window.jspdf; const pdf = new jsPDF('p','pt','a4'); const imgProps = pdf.getImageProperties(img); const pdfW = pdf.internal.pageSize.getWidth(); const pdfH = (imgProps.height * pdfW) / imgProps.width; pdf.addImage(img,'PNG',0,20,pdfW,pdfH); pdf.save(invoiceNumber + '.pdf'); document.body.removeChild(wrap); }).catch(err=>{ alert('Error generando factura: '+err); document.body.removeChild(wrap); }); };
+
+  // helpers
+  window.viewLote = function(id){ const l = state.lots.find(x=>x.id===id); if(!l) return alert('No encontrado'); alert(JSON.stringify(l,null,2)); }
+  window.deleteLote = function(id){ if(!confirm('Borrar lote?')) return; state.lots = state.lots.filter(x=>x.id!==id); saveState(); }
+  window.viewProduct = function(id){ const p = state.products.find(x=>x.id===id); if(!p) return alert('No encontrado'); alert(JSON.stringify(p,null,2)); }
+  window.deleteProduct = function(id){ if(!confirm('Borrar producto?')) return; state.products = state.products.filter(x=>x.id!==id); saveState(); }
+  window.deleteSale = function(id){ if(!confirm('Borrar venta?')) return; const s = state.sales.find(x=>x.id===id); if(s){ const prod = state.products.find(p=>p.id===s.product); if(prod) prod.status='Disponible'; } state.sales = state.sales.filter(x=>x.id!==id); saveState(); }
+
+  // render all
+  function renderAll(){ renderLotes(); renderInventory(); renderSales(); renderPizarra(); renderInformes(); renderDashboard(); }
+  function saveState(){ localStorage.setItem(STORAGE, JSON.stringify(state)); renderAll(); }
+
+  // initial render
+  
+  // helpers: view/edit/delete for lots, products, sales, tasks
+  window.viewLote = function(id){ const l = state.lots.find(x=>x.id===id); if(!l) return alert('No encontrado'); alert(JSON.stringify(l,null,2)); }
+  window.deleteLote = function(id){ if(!confirm('Borrar lote?')) return; state.lots = state.lots.filter(x=>x.id!==id); saveState(); }
+  window.editLote = function(id){
+    const l = state.lots.find(x=>x.id===id); if(!l) return alert('No encontrado');
+    const prov = prompt('Proveedor:', l.proveedor);
+    if(prov===null) return;
+    const fecha = prompt('Fecha (YYYY-MM-DD):', l.fecha) || l.fecha;
+    const cantidad = Number(prompt('Cantidad:', l.cantidad) || l.cantidad);
+    const coste = Number(prompt('Coste total:', l.coste) || l.coste);
+    const notas = prompt('Notas:', l.notas||'') || '';
+    l.proveedor = prov; l.fecha = fecha; l.cantidad = cantidad; l.coste = coste; l.notas = notas;
+    saveState();
+  }
+
+  window.viewProduct = function(id){ const p = state.products.find(x=>x.id===id); if(!p) return alert('No encontrado'); alert(JSON.stringify(p,null,2)); }
+  window.deleteProduct = function(id){ if(!confirm('Borrar producto?')) return; state.products = state.products.filter(x=>x.id!==id); saveState(); }
+  window.editProduct = function(id){
+    const p = state.products.find(x=>x.id===id); if(!p) return alert('No encontrado');
+    const label = prompt('Etiqueta / nombre:', p.label) || p.label;
+    const marca = prompt('Marca:', p.marca||'') || p.marca;
+    const talla = prompt('Talla:', p.talla||'') || p.talla;
+    const coste = Number(prompt('Coste unitario:', p.coste) || p.coste);
+    const precio = Number(prompt('Precio venta:', p.precio) || p.precio);
+    const notas = prompt('Notas:', p.notas||'') || p.notas;
+    p.label = label; p.marca = marca; p.talla = talla; p.coste = coste; p.precio = precio; p.notas = notas;
+    saveState();
+  }
+
+  window.deleteSale = function(id){ if(!confirm('Borrar venta?')) return; const s = state.sales.find(x=>x.id===id); if(s){ const prod = state.products.find(p=>p.id===s.product); if(prod) prod.status='Disponible'; } state.sales = state.sales.filter(x=>x.id!==id); saveState(); }
+  window.editSale = function(id){
+    const s = state.sales.find(x=>x.id===id); if(!s) return alert('Venta no encontrada');
+    const bruto = Number(prompt('Precio bruto:', s.bruto) || s.bruto);
+    const com = Number(prompt('Comisión %:', s.com) || s.com);
+    const envio = Number(prompt('Coste envío:', s.envio) || s.envio);
+    const fecha = prompt('Fecha (YYYY-MM-DD):', s.fecha) || s.fecha;
+    const plataforma = prompt('Plataforma:', s.plataforma || 'Directo') || s.plataforma;
+    s.bruto = bruto; s.com = com; s.envio = envio; s.fecha = fecha; s.plataforma = plataforma;
+    // recalcular
+    s.neto = bruto * (1 - com/100) - envio;
+    const prod = state.products.find(p=>p.id===s.product);
+    s.beneficio = s.neto - (prod? (prod.coste||0) : 0);
+    saveState();
+  }
+
+  window.editTask = function(id){
+    const t = state.tasks.find(x=>x.id===id); if(!t) return alert('Tarea no encontrada');
+    const title = prompt('Título:', t.title) || t.title;
+    const date = prompt('Fecha (YYYY-MM-DD):', t.date) || t.date;
+    const owner = prompt('Responsable (Lucas o Pablo):', t.owner) || t.owner;
+    const status = prompt('Estado (todo / inprogress / done):', t.status||'todo') || t.status;
+    t.title = title; t.date = date; t.owner = owner; t.status = status;
+    saveState();
+  }
+
+  // Fiscal data save/clear
+  document.getElementById('saveFiscal').addEventListener('click', ()=>{
+    state.settings.fiscal = {
+      name: document.getElementById('fiscal_name').value || '',
+      nif: document.getElementById('fiscal_nif').value || '',
+      address: document.getElementById('fiscal_address').value || ''
+    };
+    saveState();
+    alert('Datos fiscales guardados');
+  });
+  document.getElementById('clearFiscal').addEventListener('click', ()=>{
+    if(!confirm('Borrar datos fiscales guardados?')) return;
+    state.settings.fiscal = {name:'', nif:'', address:''};
+    document.getElementById('fiscal_name').value=''; document.getElementById('fiscal_nif').value=''; document.getElementById('fiscal_address').value='';
+    saveState();
+  });
+
+  // render all & save
+  function renderAll(){ renderLotes(); renderInventory(); renderSales(); renderPizarra(); renderInformes(); renderDashboard(); }
+  function saveState(){ localStorage.setItem(STORAGE, JSON.stringify(state)); renderAll(); }
+
+  // initial render: populate fiscal inputs if present
+  if(state.settings && state.settings.fiscal){
+    try{ document.getElementById('fiscal_name').value = state.settings.fiscal.name || ''; document.getElementById('fiscal_nif').value = state.settings.fiscal.nif || ''; document.getElementById('fiscal_address').value = state.settings.fiscal.address || ''; }catch(e){} 
+  }
+
+  // initial render
+  renderAll();
+
+}); // DOMContentLoaded end
+</script>
+
+</script>
+
+</body>
+</html>
